@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL (usually `http://localhost:5173`) and select **Explore demo dashboard**. Vite proxies `/api` to port 4000. By default the API uses ignored local `server/data.json`; stop the API and delete the file to reset the demo. Demo OTP is `123456`, no WhatsApp message is sent, and demo admin login is intentionally open.
+Open the Vite URL (usually `http://localhost:5173`) and select **Explore demo dashboard**. Vite proxies `/api` to port 4000. By default the API uses ignored local `server/data.json`; stop the API and delete the file to reset the demo. Demo admin login is intentionally open. OTP defaults to live WhatsApp delivery and requires the sender and Meta configuration below; without it, the API reports that delivery is not configured. For offline testing only, set `WHATSAPP_OTP_MODE=mock` with `DEMO_MODE=true` to accept `123456` without sending a message.
 
 ```sh
 npm test       # automated API and mocked WhatsApp tests
@@ -30,7 +30,7 @@ cp .env.example .env
 npx expo start
 ```
 
-A phone cannot reach the computer through its own `localhost`: use a reachable HTTPS API origin. The API origin is bundled into the app and is not secret. Use **Explore as a demo citizen**, or the demo OTP, to try the sample workflow. The app supports complaint creation, optional location and up to five JPEG/PNG photographs, complaint tracking, profile editing, city content and partially translated English/Hindi/Marathi primary labels. Photo upload is a separate operation after complaint creation: if it fails, the complaint remains saved and the app reports the failure.
+A phone cannot reach the computer through its own `localhost`: use a reachable HTTPS API origin. The API origin is bundled into the app and is not secret. Use **Explore as a demo citizen**, or configure WhatsApp OTP as described below, to try the sample workflow. The app supports complaint creation, optional location and up to five JPEG/PNG photographs, complaint tracking, profile editing, city content and partially translated English/Hindi/Marathi primary labels. Photo upload is a separate operation after complaint creation: if it fails, the complaint remains saved and the app reports the failure.
 
 ## MySQL persistence and migration
 
@@ -52,7 +52,7 @@ MYSQL_TEST_URL='mysql://test_user:password@127.0.0.1:3306/' npm test
 
 In the dashboard, open **Mayor Gallery** to upload a JPEG/PNG photograph (up to 5 MB), edit its caption, publish/unpublish it, change its order or delete it. Only published photos appear in the citizen app; no mayor photographs are bundled by default. Files use the same private storage directory as complaint images, but published gallery image endpoints are intentionally public. Gallery metadata and the office contact are persisted in MySQL when configured. The API creates the new `mc_gallery` and `mc_contact_settings` tables on startup; back up your database and media before upgrading.
 
-Under **Settings → WhatsApp office contact**, enter the office's WhatsApp-enabled number including country code, e.g. `919876543210`; an optional leading `+` is removed. The citizen app displays a button that opens a WhatsApp chat with that number. Leave it blank to hide the button. This is a click-to-chat link, **not** a WhatsApp Business API registration, automated messaging, or OTP configuration. The office must own the number and have WhatsApp set up. OTP delivery still requires the separate Meta Business configuration below.
+Under **Settings → WhatsApp office contact**, enter the office's WhatsApp-enabled number including country code, e.g. `919876543210`; an optional leading `+` is removed. The citizen app displays a button that opens a WhatsApp chat with that number. Leave it blank to hide the button. The same number is the requested sender for live OTP. Entering a number alone does **not** register it with Meta or enable automated messaging; OTP delivery also requires the Meta Business configuration below.
 
 ## Nearby places from Google Maps
 
@@ -62,7 +62,15 @@ The provider call is covered by mocked tests; it has not been tested live withou
 
 ## WhatsApp OTP configuration
 
-Set `DEMO_MODE=false`, a random `JWT_SECRET` of at least 32 characters, and `DATABASE_URL`. Configure `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_TEMPLATE_NAME` and (if needed) `WHATSAPP_TEMPLATE_LANGUAGE` and `WHATSAPP_API_VERSION` in the root `.env`. The Meta WhatsApp Cloud API account must have an approved authentication template with a code body parameter and a URL button code parameter; the receiving number must be eligible for the account. Enter the phone as digits including country code, e.g. `919876543210`. Codes are randomly generated, expire after five minutes, allow five attempts, and are single-use; requests have a per-number cooldown and a basic per-IP rate limit. Provider failure does not expose a code.
+Live WhatsApp OTP is the default, including in demo mode. To send OTPs from the number entered in **Settings → WhatsApp office contact**:
+
+1. Register and verify that **same number** with a Meta WhatsApp Business account and an approved authentication template. A personal WhatsApp number by itself cannot send Cloud API messages.
+2. In the root `.env`, set `WHATSAPP_OTP_MODE=live`, `WHATSAPP_PHONE_NUMBER_ID` (Meta's numeric ID, **not** the phone number), `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_TEMPLATE_NAME`, and, if needed, `WHATSAPP_TEMPLATE_LANGUAGE` and `WHATSAPP_API_VERSION`. The token must be authorized both to read the phone number's `display_phone_number` and to send messages. Keep credentials server-side and restart the API after changing them. Set the office number with country code in the admin panel.
+3. On each OTP request the server asks Meta for the display phone number of the configured ID and sends only if it matches the office number. The approved template must accept a code body parameter and a URL button code parameter. Enter the citizen's destination phone with country code, e.g. `+91 98765 43210` or `919876543210`.
+
+The API reports missing configuration, sender mismatch, or provider errors rather than pretending to send. A successful response means Meta **accepted** the message, not that delivery is guaranteed. Tests mock Meta; real delivery has not been verified without a WhatsApp Business account, credentials, approved template, network access, and an eligible recipient. Server outbound HTTPS access to `graph.facebook.com` is required.
+
+For an offline demo only, `WHATSAPP_OTP_MODE=mock` together with `DEMO_MODE=true` accepts `123456` and sends **no message**. Mock is rejected outside demo mode; live mode never falls back to the fixed code. For non-demo operation, also set `DEMO_MODE=false`, a random `JWT_SECRET` of at least 32 characters, and `DATABASE_URL`. Codes in live mode are randomly generated, expire after five minutes, allow five attempts and are single-use. Basic per-number cooldown and IP rate limits are provided.
 
 **Important:** OTP challenges are stored in server memory. Restarting the API invalidates them and multiple instances cannot reliably verify each other's challenges. The rate limits are not sufficient for a public deployment; use a shared expiring store and distributed phone/IP abuse controls. Non-demo mode starts with no pre-provisioned office account, and there is currently **no production staff login or provisioning workflow**, so the dashboard cannot be used as an administrator in that mode. Demo admin login is disabled. Non-demo mode is not a deployment recommendation.
 

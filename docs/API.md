@@ -6,8 +6,9 @@ Base path: `/api`. JSON request/response bodies. Authenticated endpoints require
 | --- | --- | --- | --- |
 | GET | `/health` | public | Service status |
 | POST | `/auth/demo` | demo | `{ "role": "admin" }` or `{ "role": "citizen" }`; returns token and user |
-| POST | `/auth/otp` | demo | `{ "phone": "9876543210" }`; demo instructions only |
-| POST | `/auth/verify` | demo | `{ "phone": "9876543210", "code": "123456" }`; returns token and citizen |
+| POST | `/auth/otp` | public | `{ "phone": "919876543210" }`; live WhatsApp delivery by default, or explicit demo mock mode |
+| POST | `/auth/verify` | public | `{ "phone": "919876543210", "code": "<received code>" }`; returns token and citizen |
+| GET | `/auth/otp-status` | office | OTP mode and whether sender/provider settings are present (not a provider health check) |
 | GET/PATCH | `/me` | signed in | Read/update own profile (`name`, `email`, `ward`, `address`) |
 | GET | `/meta` | public | Categories, statuses and departments |
 | GET | `/dashboard` | staff | Scoped totals, category and ward counts |
@@ -32,11 +33,11 @@ Events require `title` and accept `date`, `time`, `venue`, `description`, `publi
 - `POST /complaints/:id/images?kind=submission` attaches up to five `images` multipart files to the owning citizen's complaint; `?kind=resolution` is for authorized staff. JPEG/PNG only, max 5 MB per file and 20 megapixels, five per type. Files are decoded and re-encoded and stored privately on disk. Responses include image IDs.
 - `GET /complaints/:id/images/:imageId` requires a bearer token for the complaint owner or authorized staff. Image metadata is included in complaint details; files are not publicly served.
 
-In non-demo mode, `/auth/otp` sends a Meta WhatsApp authentication template and `/auth/verify` checks the generated, expiring, single-use code. Numbers must be digits including country code (for example `91...`). Provider failure returns 502; no code is exposed to the client. Demo mode remains deliberately insecure. The OTP challenge store is process-local; see README before considering deployment.
+By default, including in demo mode, `/auth/otp` verifies the Settings office number against the configured Meta phone-number ID before sending an authentication template; `/auth/verify` checks the generated, expiring, single-use code. An explicit `WHATSAPP_OTP_MODE=mock` with `DEMO_MODE=true` accepts `123456` and sends no message. Mock mode cannot run outside demo mode. Numbers must include country code; a leading plus, spaces, parentheses and hyphens are normalized before sending. Provider failure returns 502; no code is exposed to the client. Demo mode remains deliberately insecure. The OTP challenge store is process-local; see README before considering deployment.
 
 ## Gallery, contact and nearby places
 
 - `GET /gallery` lists published carousel entries. Office bearer tokens also see drafts. `GET /gallery/:id/image` returns a published JPEG/PNG publicly; draft images require office authentication. Public responses should not be treated as private complaint media.
 - `POST /gallery` (office only) accepts multipart `images` (exactly one JPEG/PNG, max 5 MB), `title`, and `published` (`true` or `false`). `PATCH /gallery/:id` (office only) accepts `title`, `published` (boolean), and/or `move` (`up`/`down`). `DELETE /gallery/:id` removes the entry and its file after a successful response.
-- `GET /contact` returns `{ "whatsappNumber": "..." }` or an empty string. `PATCH /contact` is office-only and accepts the country-code-prefixed number, with an optional leading `+`, or an empty string to disable the chat link. It does not configure OTP delivery.
+- `GET /contact` returns `{ "whatsappNumber": "..." }` or an empty string. `PATCH /contact` is office-only and accepts the country-code-prefixed number, with an optional leading `+`, or an empty string to disable the chat link. It selects the intended sender for live OTP, but does not itself register the number or configure the Meta credentials and template.
 - `POST /nearby-places` is citizen-only, rate limited and accepts `{ "latitude": 19.1, "longitude": 72.8, "type": "hospital" }`. Supported types: `hospital`, `pharmacy`, `police`, `fire_station`, `park`, `school`, `tourist_attraction`, `local_government_office`. The server sends the coordinates to Google Places API (New), using `GOOGLE_PLACES_API_KEY`, with a 5 km radius. The response returns places and attributions and is marked `no-store`. A missing key returns 503; provider failure returns 502. No location is saved by the API.

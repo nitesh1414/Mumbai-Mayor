@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const dir=mkdtempSync(join(tmpdir(),'mayor-test-'));
 const port=49129;
-const proc=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:join(dir,'data.json'),UPLOAD_DIR:join(dir,'uploads'),DEMO_MODE:'true',GOOGLE_APPLICATION_CREDENTIALS:'',GOOGLE_PLACES_API_KEY:''},stdio:'pipe'});
+const proc=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:join(dir,'data.json'),UPLOAD_DIR:join(dir,'uploads'),DEMO_MODE:'true',WHATSAPP_OTP_MODE:'mock',GOOGLE_APPLICATION_CREDENTIALS:'',GOOGLE_PLACES_API_KEY:''},stdio:'pipe'});
 after(()=>{proc.kill();rmSync(dir,{recursive:true,force:true})});
 const base=`http://127.0.0.1:${port}/api`;
 async function call(path,{token,body,method='GET'}={}){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:r.status===204?null:await r.json()}}

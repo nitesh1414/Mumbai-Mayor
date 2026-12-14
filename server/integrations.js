@@ -4,31 +4,41 @@ import { getMessaging } from 'firebase-admin/messaging';
 
 // OTP challenges are process-local. Use a shared, durable challenge store for multi-instance deployments.
 const challenges = new Map();
-const otpKey = process.env.OTP_SECRET || process.env.JWT_SECRET || 'demo-only-otp-key';
+const otpKey = process.env.OTP_SECRET || process.env.JWT_SECRET || crypto.randomBytes(32);
 const digest = (phone, code) => crypto.createHmac('sha256', otpKey).update(`${phone}:${code}`).digest();
-export async function requestOtp(phone, demo) {
-  if (!/^\d{10,15}$/.test(phone) || (!demo && phone.length < 11)) throw Object.assign(new Error('Enter a mobile number including country code, without + or spaces.'), {status:400});
-  if (demo) return 'Demo mode: use code 123456. No message was sent.';
+export async function requestOtp(phone, {mock=false,senderNumber=''}={}) {
+  if (!/^\d{10,15}$/.test(phone) || (!mock && phone.length < 11)) throw Object.assign(new Error('Enter a mobile number including country code, without + or spaces.'), {status:400});
+  if (mock) return 'Mock mode: use code 123456. No WhatsApp message was sent.';
   const {WHATSAPP_PHONE_NUMBER_ID:id, WHATSAPP_ACCESS_TOKEN:token, WHATSAPP_TEMPLATE_NAME:template, WHATSAPP_TEMPLATE_LANGUAGE:language='en_US', WHATSAPP_API_VERSION:version='v22.0'} = process.env;
-  if (!id || !token || !template) throw Object.assign(new Error('WhatsApp OTP is not configured.'),{status:503});
+  if (!/^\d{10,15}$/.test(senderNumber)) throw Object.assign(new Error('Set the office WhatsApp sender number in Settings first.'),{status:503});
+  if (!id || !token || !template) throw Object.assign(new Error('WhatsApp OTP provider credentials are not configured.'),{status:503});
   if (!/^\d+$/.test(id) || !/^v\d+\.\d+$/.test(version)) throw Object.assign(new Error('Invalid WhatsApp configuration.'),{status:503});
   for(const [key,value] of challenges) if(value.expires<Date.now()) challenges.delete(key);
   if(challenges.size>=10000 && !challenges.has(phone)) throw Object.assign(new Error('Verification temporarily unavailable.'),{status:503});
   const previous=challenges.get(phone); if(previous && previous.sentAt + 60000 > Date.now()) throw Object.assign(new Error('Please wait before requesting another code.'),{status:429});
   const code=String(crypto.randomInt(0,1000000)).padStart(6,'0');
-  const challenge={hash:digest(phone,code),expires:Date.now()+5*60*1000,sentAt:Date.now(),attempts:0};
+  const challenge={hash:digest(phone,code),expires:Date.now()+5*60*1000,sentAt:Date.now(),attempts:0,sent:false};
   challenges.set(phone,challenge);
-  // The approved Meta authentication template must have a code body and URL-button parameter.
   try {
+    // A number typed into Settings cannot authorize a sender. Verify it matches the
+    // phone-number ID accessible to the server's WhatsApp Business credentials.
+    const senderResponse=await fetch(`https://graph.facebook.com/${version}/${id}?fields=display_phone_number`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(10000)});
+    if(!senderResponse.ok)throw new Error('Sender lookup failed');
+    const sender=await senderResponse.json();
+    if(typeof sender.display_phone_number!=='string'||sender.display_phone_number.replace(/\D/g,'')!==senderNumber)throw Object.assign(new Error('The Settings number does not match the configured WhatsApp Business sender.'),{status:503});
+    // The approved Meta authentication template must have a code body and URL-button parameter.
     const response=await fetch(`https://graph.facebook.com/${version}/${id}/messages`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name:template,language:{code:language},components:[{type:'body',parameters:[{type:'text',text:code}]},{type:'button',sub_type:'url',index:'0',parameters:[{type:'text',text:code}]}]}}),signal:AbortSignal.timeout(10000)});
     if (!response.ok) throw new Error('Provider rejected message');
-  } catch { if(challenges.get(phone)===challenge) challenges.delete(phone); throw Object.assign(new Error('Unable to send a verification code right now.'),{status:502}); }
-  return 'If the number is eligible, a verification code has been sent.';
+    const result=await response.json();if(!result.messages?.[0]?.id)throw new Error('Provider did not accept message');
+    challenge.sent=true;
+  } catch(err) { if(challenges.get(phone)===challenge) challenges.delete(phone);if(err.status)throw err;throw Object.assign(new Error('Unable to send a verification code right now.'),{status:502}); }
+  return 'Your verification code was submitted to WhatsApp for delivery.';
 }
-export function verifyOtp(phone,code,demo) {
+export function verifyOtp(phone,code,{mock=false}={}) {
   if (!/^\d{10,15}$/.test(phone) || !/^\d{6}$/.test(code)) return false;
-  if(demo) return code==='123456';
+  if(mock) return code==='123456';
   const entry=challenges.get(phone); if(!entry || entry.expires<Date.now()) {challenges.delete(phone);return false}
+  if(!entry.sent)return false;
   entry.attempts++; const actual=digest(phone,code); const valid=crypto.timingSafeEqual(entry.hash,actual);
   if(valid || entry.attempts>=5)challenges.delete(phone);
   return valid;
