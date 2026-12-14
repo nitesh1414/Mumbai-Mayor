@@ -58,3 +58,26 @@ test('office controls WhatsApp contact and location lookup validates inputs',asy
  assert.equal((await call('/nearby-places',{token:citizen,method:'POST',body:{latitude:999,longitude:72,type:'hospital'}})).status,400);
  assert.equal((await call('/nearby-places',{token:citizen,method:'POST',body:{latitude:19,longitude:72,type:'hospital'}})).status,503);
 });
+
+test('office can update public app branding and replace or remove its logo',async()=>{
+ const office=(await call('/auth/demo',{method:'POST',body:{role:'admin'}})).data.token;
+ const citizen=(await call('/auth/demo',{method:'POST',body:{role:'citizen'}})).data.token;
+ let result=await call('/branding');assert.deepEqual(result.data,{name:'Mayor Connect',logoId:null});
+ assert.equal((await call('/branding',{token:citizen,method:'PATCH',body:{name:'Citizen override'}})).status,403);
+ assert.equal((await call('/branding',{token:office,method:'PATCH',body:{name:' '.repeat(10)}})).status,400);
+ assert.equal((await call('/branding',{token:office,method:'PATCH',body:{name:'A'.repeat(51)}})).status,400);
+ result=await call('/branding',{token:office,method:'PATCH',body:{name:'Mumbai Connect'}});assert.equal(result.data.name,'Mumbai Connect');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+ const upload=async(token,data=png)=>{let form=new FormData();form.append('images',new Blob([data],{type:'image/png'}),'logo.png');return fetch(base+'/branding/logo',{method:'POST',headers:{Authorization:`Bearer ${token}`},body:form})};
+ assert.equal((await upload(citizen)).status,403);assert.equal((await upload(office,Buffer.from('not png'))).status,400);
+ let r=await upload(office);assert.equal(r.status,201);const first=await r.json();assert.equal(first.name,'Mumbai Connect');assert.match(first.logoId,/^[a-f0-9]{32}$/);
+ r=await fetch(`${base}/branding/logo/${first.logoId}`);assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('cache-control'),'no-store');
+ r=await upload(office);const second=await r.json();assert.notEqual(first.logoId,second.logoId);assert.equal((await fetch(`${base}/branding/logo/${first.logoId}`)).status,404);
+ assert.equal((await call('/branding/logo',{token:citizen,method:'DELETE'})).status,403);
+ result=await call('/branding/logo',{token:office,method:'DELETE'});assert.equal(result.data.logoId,null);assert.equal(result.data.name,'Mumbai Connect');assert.equal((await fetch(`${base}/branding/logo/${second.logoId}`)).status,404);
+});
+
+test('gallery photographs can be uploaded without captions',async()=>{
+ const office=(await call('/auth/demo',{method:'POST',body:{role:'admin'}})).data.token;let form=new FormData();form.append('published','true');form.append('images',new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')],{type:'image/png'}),'photo.png');
+ const response=await fetch(base+'/gallery',{method:'POST',headers:{Authorization:`Bearer ${office}`},body:form});assert.equal(response.status,201);const image=await response.json();assert.equal(image.published,true);assert.equal((await fetch(`${base}/gallery/${image.id}/image`)).status,200);
+});
