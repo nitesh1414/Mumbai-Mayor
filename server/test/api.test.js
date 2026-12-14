@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const dir=mkdtempSync(join(tmpdir(),'mayor-test-'));
 const port=49129;
-const proc=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:join(dir,'data.json'),UPLOAD_DIR:join(dir,'uploads'),DEMO_MODE:'true',GOOGLE_APPLICATION_CREDENTIALS:''},stdio:'pipe'});
+const proc=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:join(dir,'data.json'),UPLOAD_DIR:join(dir,'uploads'),DEMO_MODE:'true',GOOGLE_APPLICATION_CREDENTIALS:'',GOOGLE_PLACES_API_KEY:''},stdio:'pipe'});
 after(()=>{proc.kill();rmSync(dir,{recursive:true,force:true})});
 const base=`http://127.0.0.1:${port}/api`;
 async function call(path,{token,body,method='GET'}={}){const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:r.status===204?null:await r.json()}}
@@ -29,3 +29,32 @@ test('image uploads are validated and scoped to the owner',async()=>{
 test('device registration requires authentication',async()=>{assert.equal((await call('/devices',{method:'POST',body:{token:'a'.repeat(80)}})).status,401);const t=(await call('/auth/demo',{method:'POST',body:{role:'citizen'}})).data.token;assert.equal((await call('/devices',{token:t,method:'POST',body:{token:'a'.repeat(80)}})).status,201);assert.equal((await call('/devices',{token:t,method:'DELETE',body:{token:'a'.repeat(80)}})).status,204)});
 
 test('Expo tokens are validated and can be unregistered',async()=>{const t=(await call('/auth/demo',{method:'POST',body:{role:'citizen'}})).data.token;assert.equal((await call('/devices',{token:t,method:'POST',body:{token:'not-a-valid-expo-token-123',provider:'expo'}})).status,400);let token='ExpoPushToken[abcdefghijklmnopqrstuv]';assert.equal((await call('/devices',{token:t,method:'POST',body:{token,provider:'expo'}})).status,201);assert.equal((await call('/devices',{token:t,method:'DELETE',body:{token}})).status,204)});
+
+test('gallery publishing, ordering, and private drafts are office controlled',async()=>{
+ const office=(await call('/auth/demo',{method:'POST',body:{role:'admin'}})).data.token;
+ const citizen=(await call('/auth/demo',{method:'POST',body:{role:'citizen'}})).data.token;
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+ const add=async(title,published,token)=>{const form=new FormData();form.append('title',title);form.append('published',String(published));form.append('images',new Blob([png],{type:'image/png'}),'photo.png');return fetch(base+'/gallery',{method:'POST',headers:{Authorization:`Bearer ${token}`},body:form})};
+ assert.equal((await add('Not permitted',true,citizen)).status,403);
+ let r=await add('Draft photograph',false,office);assert.equal(r.status,201);const draft=await r.json();
+ assert.ok(!(await call('/gallery')).data.some(x=>x.id===draft.id));assert.ok((await call('/gallery',{token:office})).data.some(x=>x.id===draft.id));
+ assert.equal((await fetch(`${base}/gallery/${draft.id}/image`)).status,404);
+ assert.equal((await fetch(`${base}/gallery/${draft.id}/image`,{headers:{Authorization:`Bearer ${office}`}})).status,200);
+ r=await add('Public photograph',true,office);const publicItem=await r.json();assert.equal(r.status,201);
+ assert.equal((await call('/gallery/'+draft.id,{token:office,method:'PATCH',body:{published:true,move:'down',title:'Updated caption'}})).status,200);
+ assert.deepEqual((await call('/gallery')).data.map(x=>x.id),[publicItem.id,draft.id]);
+ assert.equal((await fetch(`${base}/gallery/${draft.id}/image`)).status,200);
+ assert.equal((await call('/gallery/'+draft.id,{token:citizen,method:'DELETE'})).status,403);
+ assert.equal((await call('/gallery/'+draft.id,{token:office,method:'DELETE'})).status,204);
+ assert.equal((await fetch(`${base}/gallery/${draft.id}/image`)).status,404);
+});
+test('office controls WhatsApp contact and location lookup validates inputs',async()=>{
+ const office=(await call('/auth/demo',{method:'POST',body:{role:'admin'}})).data.token;const citizen=(await call('/auth/demo',{method:'POST',body:{role:'citizen'}})).data.token;
+ assert.equal((await call('/contact',{token:citizen,method:'PATCH',body:{whatsappNumber:'919876543210'}})).status,403);
+ assert.equal((await call('/contact',{token:office,method:'PATCH',body:{whatsappNumber:'not a number'}})).status,400);
+ assert.equal((await call('/contact',{token:office,method:'PATCH',body:{whatsappNumber:'+919876543210'}})).data.whatsappNumber,'919876543210');
+ assert.equal((await call('/contact')).data.whatsappNumber,'919876543210');
+ assert.equal((await call('/nearby-places',{method:'POST',body:{latitude:19,longitude:72,type:'hospital'}})).status,401);
+ assert.equal((await call('/nearby-places',{token:citizen,method:'POST',body:{latitude:999,longitude:72,type:'hospital'}})).status,400);
+ assert.equal((await call('/nearby-places',{token:citizen,method:'POST',body:{latitude:19,longitude:72,type:'hospital'}})).status,503);
+});

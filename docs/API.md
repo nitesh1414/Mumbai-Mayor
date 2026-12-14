@@ -33,3 +33,10 @@ Events require `title` and accept `date`, `time`, `venue`, `description`, `publi
 - `GET /complaints/:id/images/:imageId` requires a bearer token for the complaint owner or authorized staff. Image metadata is included in complaint details; files are not publicly served.
 
 In non-demo mode, `/auth/otp` sends a Meta WhatsApp authentication template and `/auth/verify` checks the generated, expiring, single-use code. Numbers must be digits including country code (for example `91...`). Provider failure returns 502; no code is exposed to the client. Demo mode remains deliberately insecure. The OTP challenge store is process-local; see README before considering deployment.
+
+## Gallery, contact and nearby places
+
+- `GET /gallery` lists published carousel entries. Office bearer tokens also see drafts. `GET /gallery/:id/image` returns a published JPEG/PNG publicly; draft images require office authentication. Public responses should not be treated as private complaint media.
+- `POST /gallery` (office only) accepts multipart `images` (exactly one JPEG/PNG, max 5 MB), `title`, and `published` (`true` or `false`). `PATCH /gallery/:id` (office only) accepts `title`, `published` (boolean), and/or `move` (`up`/`down`). `DELETE /gallery/:id` removes the entry and its file after a successful response.
+- `GET /contact` returns `{ "whatsappNumber": "..." }` or an empty string. `PATCH /contact` is office-only and accepts the country-code-prefixed number, with an optional leading `+`, or an empty string to disable the chat link. It does not configure OTP delivery.
+- `POST /nearby-places` is citizen-only, rate limited and accepts `{ "latitude": 19.1, "longitude": 72.8, "type": "hospital" }`. Supported types: `hospital`, `pharmacy`, `police`, `fire_station`, `park`, `school`, `tourist_attraction`, `local_government_office`. The server sends the coordinates to Google Places API (New), using `GOOGLE_PLACES_API_KEY`, with a 5 km radius. The response returns places and attributions and is marked `no-store`. A missing key returns 503; provider failure returns 502. No location is saved by the API.

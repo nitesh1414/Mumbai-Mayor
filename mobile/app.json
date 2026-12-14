@@ -8,7 +8,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Add your location to a civic complaint."
+        "NSLocationWhenInUseUsageDescription": "Use your location to find nearby places or attach it to a civic complaint."
       }
     },
     "android": {

@@ -36,7 +36,7 @@ A phone cannot reach the computer through its own `localhost`: use a reachable H
 
 Create an empty MySQL 8 database with `utf8mb4` character set and a restricted user with `CREATE`, `SELECT`, `INSERT`, `UPDATE`, and `DELETE` permissions on that database. Copy the root `.env.example` to `.env` and set `DATABASE_URL` (URL-encode special characters in credentials). Restart `npm run dev` from the repository root. `/api/health` reports `storage: mysql` when connected.
 
-The active schema is `database/002_relational.sql`: separate InnoDB tables hold citizens, wards, departments, complaint categories, complaints, activity entries, media metadata, devices, events, links, announcements and the office profile. Complaint ownership and related records use foreign keys. Complaint lists display the citizen's **current** name and phone from the user record rather than keeping a historical copy. The old `database/001_initial.sql` is an unused earlier proposal.
+The active schemas are `database/002_relational.sql` and `database/003_citizen_connect.sql`: separate InnoDB tables hold citizens, wards, departments, complaint categories, complaints, activity entries, media metadata, devices, events, links, announcements the office profile, mayor gallery metadata and WhatsApp contact. Complaint ownership and related records use foreign keys. Complaint lists display the citizen's **current** name and phone from the user record rather than keeping a historical copy. The old `database/001_initial.sql` is an unused earlier proposal.
 
 **Upgrading from the previous MySQL document adapter:** stop every old API instance first and back up both the database (including `app_state`) and the private upload directory. On first startup the new adapter creates `mc_*` tables and imports the existing `app_state` row inside a transaction. It marks the import complete only after it succeeds. The original `app_state` table is retained as a backup but becomes **stale** after migration; do not start an old server against this database again. Verify your data and backups before deleting the old table manually. If no legacy row exists, the adapter initializes demo data in demo mode, or empty data in non-demo mode. A local `server/data.json` is not imported automatically. If import fails, startup fails and the original table is left intact; fix the data or restore from backup before retrying.
 
@@ -47,6 +47,18 @@ For optional database tests, point `MYSQL_TEST_URL` at a **disposable server** w
 ```sh
 MYSQL_TEST_URL='mysql://test_user:password@127.0.0.1:3306/' npm test
 ```
+
+## Mayor photo carousel and WhatsApp contact
+
+In the dashboard, open **Mayor Gallery** to upload a JPEG/PNG photograph (up to 5 MB), edit its caption, publish/unpublish it, change its order or delete it. Only published photos appear in the citizen app; no mayor photographs are bundled by default. Files use the same private storage directory as complaint images, but published gallery image endpoints are intentionally public. Gallery metadata and the office contact are persisted in MySQL when configured. The API creates the new `mc_gallery` and `mc_contact_settings` tables on startup; back up your database and media before upgrading.
+
+Under **Settings → WhatsApp office contact**, enter the office's WhatsApp-enabled number including country code, e.g. `919876543210`; an optional leading `+` is removed. The citizen app displays a button that opens a WhatsApp chat with that number. Leave it blank to hide the button. This is a click-to-chat link, **not** a WhatsApp Business API registration, automated messaging, or OTP configuration. The office must own the number and have WhatsApp set up. OTP delivery still requires the separate Meta Business configuration below.
+
+## Nearby places from Google Maps
+
+In Google Cloud, enable **Places API (New)** and billing, create a server-side API key restricted to that API and to your API server's IP addresses, then set `GOOGLE_PLACES_API_KEY` in the root `.env` and restart the server. Never place this key in the mobile app. The app's **Nearby places** action asks for foreground location permission only after the citizen taps search. It sends the current coordinates to the API and Google Places to find the chosen category within 5 km. Results are displayed with attribution and open in Google Maps; results and coordinates are not saved by the application. A missing key, rejected location permission, and provider failures are reported to the user. The server needs outbound HTTPS access to `places.googleapis.com` and usage incurs Google charges.
+
+The provider call is covered by mocked tests; it has not been tested live without a configured Google account and key. Before releasing, review and satisfy the current Google Maps Platform policies, attribution requirements, privacy policy and terms-of-use requirements, including any third-party attributions, as well as your own location consent and retention obligations. Do not cache Places results beyond what Google permits.
 
 ## WhatsApp OTP configuration
 
