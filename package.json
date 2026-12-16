@@ -1,0 +1,1 @@
+{"name":"mayor-citizen-connect","private":true,"version":"1.0.0","workspaces":["server","admin"],"scripts":{"dev":"concurrently -k \"npm:dev -w server\" \"npm:dev -w admin\"","build":"npm run build -w admin","test":"node --test server/test/*.test.js"},"devDependencies":{"concurrently":"^9.2.1"}}

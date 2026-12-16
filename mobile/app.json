@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "Mayor Connect",
+    "slug": "mayor-citizen-connect",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Use your location to find nearby places or attach it to a civic complaint."
+      }
+    },
+    "android": {
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Mayor Connect to attach photos to your complaints."
+        }
+      ]
+    ]
+  }
+}
